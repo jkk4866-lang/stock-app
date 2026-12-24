@@ -1,0 +1,74 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#b3541e"><title>股市看盤</title><style>
+*{box-sizing:border-box}body{font-family:-apple-system,"Noto Sans TC",sans-serif;background:#f6f4ef;margin:0;padding:16px;color:#2b2118}
+h1{font-size:30px;margin:4px 0}.sub{color:#8a7a68;font-size:16px;margin-bottom:14px}
+.tabs{display:flex;gap:10px;margin-bottom:14px}
+.tab{flex:1;padding:16px;border-radius:16px;border:2px solid #ddd;background:#fff;font-size:22px;font-weight:700;color:#555}
+.tab.on{background:#7a1f2b;color:#fff;border-color:#7a1f2b}
+.row{display:flex;gap:8px;margin-bottom:16px}
+input{flex:1;padding:16px;border-radius:16px;border:2px solid #ccc;font-size:20px;min-width:0}
+.btn{background:#7a1f2b;color:#fff;border:0;border-radius:16px;padding:16px 24px;font-size:20px;font-weight:700}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:18px;padding:18px;box-shadow:0 1px 5px rgba(0,0,0,.07);cursor:pointer}
+.name{font-weight:800;font-size:24px}.note{color:#8a7a68;font-size:15px;margin-left:6px}
+.price{font-size:42px;font-weight:800;margin:6px 0}.up{color:#c0392b}.down{color:#1e8449}
+.chg{font-size:22px;font-weight:700}
+.badge{display:inline-block;padding:6px 16px;border-radius:99px;border:2px solid;font-size:18px;font-weight:700;margin-top:10px}
+.foot{color:#8a7a68;font-size:15px;margin-top:18px;line-height:1.8}
+#mask{display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9}
+#sheet{position:fixed;left:0;right:0;bottom:0;background:#fff;border-radius:24px 24px 0 0;padding:24px;max-height:88vh;overflow:auto}
+#sheet h2{font-size:30px;margin:0 0 4px}.big{font-size:52px;font-weight:800}
+.why{font-size:20px;line-height:1.9;margin-top:12px}.close{width:100%;margin-top:18px;padding:18px;font-size:22px}
+</style></head><body>
+<h1>📈 股市看盤</h1><div class="sub" id="t">載入中…</div>
+<div class="row"><input id="q" placeholder="打股票名稱，如：友達"><button class="btn" onclick="search()">查詢</button></div>
+<div class="tabs"><button class="tab on" id="tab-fav" onclick="show('fav')">⭐ 我的自選</button><button class="tab" id="tab-tw" onclick="show('tw')">🇹🇼 台股</button><button class="tab" id="tab-us" onclick="show('us')">🇺🇸 美股</button></div>
+<div class="grid" id="g"></div>
+<div class="foot">🔴 紅色是漲、🟢 綠色是跌（台股習慣）。<br>「預測走勢」是預測下一個交易日，依均線和近一週漲勢計算，+100 最偏多、-100 最偏空，只是機率參考，不是保證漲跌。<br>點任一張卡片可以看大圖和說明。行情為延遲報價。</div>
+<div id="mask" onclick="if(event.target===this)this.style.display='none'"><div id="sheet"></div></div>
+<script>
+let ALL=[],MODE='fav';let FAV=JSON.parse(localStorage.getItem('fav')||'["友達","台積電"]');
+const TW=['0050.TW','^TWII','2330.TW','2317.TW','2454.TW','2409.TW'];
+function spark(c,up,h){h=h||56;const w=300,mn=Math.min(...c),mx=Math.max(...c),rg=(mx-mn)||1;
+const pts=c.map((v,i)=>`${(i/(c.length-1)*w).toFixed(1)},${(h-4-(v-mn)/rg*(h-8)).toFixed(1)}`).join(' ');
+return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${up?'#c0392b':'#1e8449'}" stroke-width="3"/></svg>`}
+function nextDay(){const d=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));d.setDate(d.getDate()+1);while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()+1);return (d.getMonth()+1)+'/'+d.getDate()}
+function badge(x){const label=x.score>=15?'偏多':x.score<=-15?'偏空':'中性';
+const col=x.score>=15?'#c0392b':x.score<=-15?'#1e8449':'#888';
+return `<span class="badge" style="color:${col};border-color:${col}">預測 ${nextDay()} 走勢：${label} ${x.score>0?'+':''}${x.score}</span>`}
+function card(x,i){const up=x.chg>=0;
+return `<div class="card" onclick="detail(${i})"><div><span class="name">${x.name}</span><span class="note">${x.note||x.sym}</span></div>
+<div class="price">${x.price}</div><div class="chg ${up?'up':'down'}">${up?'▲ 漲':'▼ 跌'} ${Math.abs(x.chg)}（${x.pct>0?'+':''}${x.pct}%）</div>
+${spark(x.closes,up)}${badge(x)}</div>`}
+function render(){let items;
+if(MODE==='fav')items=ALL.filter(x=>FAV.includes(x.name)||FAV.includes(x.sym));
+else items=ALL.filter(x=>MODE==='tw'?TW.includes(x.sym):!TW.includes(x.sym));
+document.getElementById('g').innerHTML=items.map(x=>card(x,ALL.indexOf(x))).join('')||(MODE==='fav'?'還沒有自選股票。用上面的查詢找股票，點卡片裡的「加入自選」就會出現在這裡。':'載入中…');
+document.getElementById('tab-fav').className='tab'+(MODE==='fav'?' on':'');
+document.getElementById('tab-tw').className='tab'+(MODE==='tw'?' on':'');
+document.getElementById('tab-us').className='tab'+(MODE==='us'?' on':'');}
+function toggleFav(name){if(FAV.includes(name))FAV=FAV.filter(x=>x!==name);else FAV.push(name);
+localStorage.setItem('fav',JSON.stringify(FAV));detail(ALL.findIndex(x=>x.name===name));render();}
+function show(m){MODE=m;render()}
+function detail(i){const x=ALL[i],up=x.chg>=0;
+const ma5=x.closes.slice(-5).reduce((a,b)=>a+b,0)/5;
+document.getElementById('sheet').innerHTML=`<h2>${x.name} <span class="note">${x.sym}</span></h2>
+<div class="big">${x.price}</div><div class="chg ${up?'up':'down'}">${up?'▲ 漲':'▼ 跌'} ${Math.abs(x.chg)}（${x.pct>0?'+':''}${x.pct}%）</div>
+${spark(x.closes,up,140)}${badge(x)}
+<div class="why">這是最近 30 天的走勢圖。<br>目前股價在 5 日平均線（${ma5.toFixed(2)}）的<b>${x.price>=ma5?'上面，短線偏強':'下面，短線偏弱'}</b>。<br>預測 ${nextDay()} 走勢分數 ${x.score>0?'+':''}${x.score}，${x.score>=15?'偏多，'+nextDay()+' 上漲機率較高':x.score<=-15?'偏空，'+nextDay()+' 下跌機率較高':'中性，方向不明顯'}，但新聞一出來就可能改變，買賣前請再確認。</div>
+<button class="btn close" style="background:${FAV.includes(x.name)?'#888':'#e67e22'}" onclick="toggleFav('${x.name}')">${FAV.includes(x.name)?'★ 已在自選，點我移除':'☆ 加入我的自選'}</button>
+<button class="btn close" onclick="document.getElementById('mask').style.display='none'">關閉</button>`;
+document.getElementById('mask').style.display='block';}
+async function load(q){document.getElementById('t').textContent='載入中…';
+const r=await fetch('/api/stock'+(q?'?q='+encodeURIComponent(q):''));const j=await r.json();
+if(q){const ex=ALL.findIndex(x=>x.sym===j.items[0]?.sym);if(ex>=0)ALL[ex]=j.items[0];else ALL.unshift(j.items[0]);MODE='fav';if(j.items[0]&&!FAV.includes(j.items[0].name)){/*查詢後自動開詳細*/setTimeout(()=>detail(ALL.indexOf(j.items[0])),50);}}
+else{ALL=j.items;
+if(FAV.length){try{const r2=await fetch('/api/stock?q='+encodeURIComponent(FAV.join('|')));const j2=await r2.json();
+j2.items.forEach(it=>{const ex=ALL.findIndex(x=>x.sym===it.sym);if(ex>=0)ALL[ex]=it;else ALL.push(it);});}catch(e){}}}
+render();
+document.getElementById('t').textContent='更新於 '+new Date(j.t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+'（台灣時間）';}
+function search(){const v=document.getElementById('q').value.trim();if(v)load(v)}
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
+load();
+</script></body></html>
+<!-- v3 1798036797 -->
