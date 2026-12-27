@@ -6,46 +6,143 @@ const SYMS = [
   ['SPY','標普500 ETF','美股大盤代理'],['QQQ','那斯達克100 ETF','科技股代理'],
   ['SOXX','費城半導體 ETF','半導體代理'],['NVDA','輝達',''],['AAPL','蘋果',''],['TSLA','特斯拉','']
 ];
-const NAMES = {'友達':'2409.TW','南亞科':'2408.TW','華邦電':'2344.TW','旺宏':'2337.TW','力積電':'6770.TW','世界':'5347.TW','穩懋':'3105.TW','環球晶':'6488.TW','中美晶':'5483.TW','國巨':'2327.TW','華新科':'2492.TW','欣興':'3037.TW','南電':'8046.TW','景碩':'3189.TW','臻鼎':'4958.TW','台光電':'2383.TW','聯茂':'6213.TW','金像電':'2368.TW','健鼎':'3044.TW','華通':'2313.TW','燿華':'2367.TW','定穎':'3715.TW','台積電':'2330.TW','鴻海':'2317.TW','聯發科':'2454.TW','台達電':'2308.TW','廣達':'2382.TW','緯創':'3231.TW','技嘉':'2376.TW','華碩':'2357.TW','宏碁':'2353.TW','中華電':'2412.TW','台灣大':'3045.TW','遠傳':'4904.TW','富邦金':'2881.TW','國泰金':'2882.TW','中信金':'2891.TW','玉山金':'2884.TW','兆豐金':'2886.TW','元大金':'2885.TW','第一金':'2892.TW','合庫金':'5880.TW','華南金':'2880.TW','台塑':'1301.TW','南亞':'1303.TW','台化':'1326.TW','中鋼':'2002.TW','長榮':'2603.TW','陽明':'2609.TW','萬海':'2615.TW','長榮航':'2618.TW','華航':'2610.TW','統一':'1216.TW','統一超':'2912.TW','大立光':'3008.TW','日月光':'3711.TW','聯電':'2303.TW','群創':'3481.TW','仁寶':'2324.TW','英業達':'2356.TW','緯穎':'6669.TW','奇鋐':'3017.TW','雙鴻':'3324.TW','健策':'3653.TW','世芯':'3661.TW','創意':'3443.TW','力旺':'3529.TW','鈊象':'3293.TW','大聯大':'3702.TW','文曄':'3036.TW','致茂':'2360.TW','帆宣':'6196.TW','家登':'3680.TW','弘塑':'3131.TW','萬潤':'6187.TW','辛耘':'3583.TW','均華':'6640.TW','輝達':'NVDA','蘋果':'AAPL','特斯拉':'TSLA','微軟':'MSFT','亞馬遜':'AMZN','谷歌':'GOOGL','臉書':'META','博通':'AVGO','台積電ADR':'TSM','美光':'MU','超微':'AMD','英特爾':'INTC','網飛':'NFLX','甲骨文':'ORCL','禮來':'LLY','沃爾瑪':'WMT','摩根大通':'JPM','Visa':'V','比特幣':'BTC-USD','以太幣':'ETH-USD','黃金':'GC=F','原油':'CL=F'};
-export default async function handler(req, res) {
-  const q = (req.query?.q || '').toString().trim();
-  let list = SYMS;
-  if (q && q.includes('|')) {
-    list = q.split('|').map(x => x.trim()).filter(Boolean).slice(0, 20).map(x => [NAMES[x] || TW_NAMES[x] || (/^\d{4,6}$/.test(x) ? x + '.TW' : x.toUpperCase()), x, '']);
-  } else if (q) {
-    if (NAMES[q] || TW_NAMES[q]) list = [[NAMES[q] || TW_NAMES[q], q, '']];
-    else if (/^\d{4,6}$/.test(q)) list = [[q + '.TW', q, '']];
-    else {
-      try {
-        const sr = await fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=1&newsCount=0`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        const sj = await sr.json();
-        const hit = sj?.quotes?.[0];
-        list = hit ? [[hit.symbol, hit.shortname || hit.symbol, '']] : [[q.toUpperCase(), q, '']];
-      } catch { list = [[q.toUpperCase(), q, '']]; }
-    }
-  }
+const NAMES = {'友達':'2409.TW','南亞科':'2408.TW','華邦電':'2344.TW','旺宏':'2337.TW','力積電':'6770.TW','世界':'5347.TW','穩懋':'3105.TW','環球晶':'6488.TW','中美晶':'5483.TW','國巨':'2327.TW','華新科':'2492.TW','欣興':'3037.TW','南電':'8046.TW','景碩':'3189.TW','臻鼎':'4958.TW','台光電':'2383.TW','聯茂':'6213.TW','金像電':'2368.TW','健鼎':'3044.TW','華通':'2313.TW','燿華':'2367.TW','定穎':'3715.TW','台積電':'2330.TW','鴻海':'2317.TW','聯發科':'2454.TW','台達電':'2308.TW','廣達':'2382.TW','緯創':'3231.TW','技嘉':'2376.TW','華碩':'2357.TW','宏碁':'2353.TW','中華電':'2412.TW','台灣大':'3045.TW','遠傳':'4904.TW','富邦金':'2881.TW','國泰金':'2882.TW','中信金':'2891.TW','玉山金':'2884.TW','兆豐金':'2886.TW','元大金':'2885.TW','第一金':'2892.TW','合庫金':'5880.TW','華南金':'2880.TW','台塑':'1301.TW','南亞':'1303.TW','台化':'1326.TW','中鋼':'2002.TW','長榮':'2603.TW','陽明':'2609.TW','萬海':'2615.TW','長榮航':'2618.TW','華航':'2610.TW','統一':'1216.TW','統一超':'2912.TW','大立光':'3008.TW','日月光':'3711.TW','聯電':'2303.TW','群創':'3481.TW','仁寶':'2324.TW','英業達':'2356.TW','緯穎':'6669.TW','奇鋐':'3017.TW','雙鴻':'3324.TW','健策':'3653.TW','世芯':'3661.TW','創意':'3443.TW','力旺':'3529.TW','鈊象':'3293.TW','大聯大':'3702.TW','文曄':'3036.TW','致茂':'2360.TW','帆宣':'6196.TW','家登':'3680.TW','弘塑':'3131.TW','萬潤':'6187.TW','辛耘':'3583.TW','均華':'6640.TW'};
+// 美股與美股 ETF 中文名（可打中文或代號查詢）
+const US_NAMES = {'輝達':'NVDA','蘋果':'AAPL','特斯拉':'TSLA','微軟':'MSFT','亞馬遜':'AMZN','谷歌':'GOOGL','臉書':'META','博通':'AVGO','台積電ADR':'TSM','美光':'MU','超微':'AMD','英特爾':'INTC','網飛':'NFLX','甲骨文':'ORCL','禮來':'LLY','沃爾瑪':'WMT','摩根大通':'JPM','Visa':'V','比特幣':'BTC-USD','以太幣':'ETH-USD','黃金':'GC=F','原油':'CL=F',
+'標普500 ETF':'SPY','那斯達克100 ETF':'QQQ','費城半導體 ETF':'SOXX','先鋒標普500 ETF':'VOO','全市場 ETF':'VTI','道瓊 ETF':'DIA','羅素2000 ETF':'IWM','半導體 ETF':'SMH','黃金 ETF':'GLD','美國公債 ETF':'TLT','高股息 ETF':'SCHD','月配息 ETF':'JEPI','創新科技 ETF':'ARKK','科技類股 ETF':'XLK','金融類股 ETF':'XLF','能源類股 ETF':'XLE','醫療類股 ETF':'XLV','日本 ETF':'EWJ','新興市場 ETF':'EEM','中國 ETF':'FXI','台灣 ETF':'EWT'};
+const US_SYM_NAME = {'SPY':'標普500 ETF','QQQ':'那斯達克100 ETF','SOXX':'費城半導體 ETF','VOO':'先鋒標普500 ETF','VTI':'全市場 ETF','DIA':'道瓊 ETF','IWM':'羅素2000 ETF','SMH':'半導體 ETF','GLD':'黃金 ETF','TLT':'美國公債 ETF','SCHD':'高股息 ETF','JEPI':'月配息 ETF','ARKK':'創新科技 ETF','XLK':'科技類股 ETF','XLF':'金融類股 ETF','XLE':'能源類股 ETF','XLV':'醫療類股 ETF','EWJ':'日本 ETF','EEM':'新興市場 ETF','FXI':'中國 ETF','EWT':'台灣 ETF','NVDA':'輝達','AAPL':'蘋果','TSLA':'特斯拉','MSFT':'微軟','AMZN':'亞馬遜','GOOGL':'谷歌','META':'臉書','AVGO':'博通','TSM':'台積電ADR','MU':'美光','AMD':'超微','INTC':'英特爾','NFLX':'網飛','ORCL':'甲骨文','LLY':'禮來','WMT':'沃爾瑪','JPM':'摩根大通','V':'Visa','BTC-USD':'比特幣','ETH-USD':'以太幣','GC=F':'黃金','CL=F':'原油'};
+const ALL_NAMES = { ...TW_NAMES, ...NAMES, ...US_NAMES };
+// 代號 -> 中文名（打 0050 也要顯示「元大台灣50」，不是只顯示代號）
+const CODE2NAME = {};
+for (const [name, sym] of Object.entries(TW_NAMES)) CODE2NAME[sym.replace(/\.TWO?$/, '')] = name;
+const SYM2NAME = { ...US_SYM_NAME };
+for (const [name, sym] of Object.entries(TW_NAMES)) if (!SYM2NAME[sym]) SYM2NAME[sym] = name;
+
+// 明日預測漲幅榜候選池：台股權值/熱門股 + 熱門 ETF
+const TW_RANK = ['2330','2317','2454','2308','2382','3231','2376','2357','2353','2412','3045','4904','2881','2882','2891','2884','2886','2885','2892','5880','1301','1303','1326','2002','2603','2609','2615','2618','2610','1216','2912','3008','3711','2303','2409','3481','2324','2356','6669','3017','3661','3443','2408','2344','2337','6770','2327','3037','2383','0050','0056','00878','006208','00919','00929','00713','00881','00692','0052'];
+const US_RANK = ['NVDA','AAPL','MSFT','AMZN','GOOGL','META','TSLA','AVGO','TSM','MU','AMD','INTC','NFLX','ORCL','LLY','WMT','JPM','V','SPY','QQQ','VOO','VTI','DIA','IWM','SOXX','SMH','SCHD','JEPI','ARKK','XLK','XLF','GLD','TLT','EWT'];
+
+function calc(sym, name, note, price, closes) {
+  const prev = closes[closes.length - 2];
+  const chg = price - prev, pct = prev ? chg / prev * 100 : 0;
+  const ma = n => closes.slice(-n).reduce((a, b) => a + b, 0) / Math.min(n, closes.length);
+  let score = 0;
+  score += price > ma(5) ? 20 : -20;
+  score += price > ma(20) ? 25 : -25;
+  score += ma(5) > ma(20) ? 20 : -20;
+  const mom = closes.length > 6 ? (price / closes[closes.length - 6] - 1) * 100 : 0;
+  score += Math.max(-35, Math.min(35, Math.round(mom * 7)));
+  // 預估明日漲幅%：分數方向 × 近20日平均日波動，再加一點近一週動能延續；只是模型估計
+  const rets = [];
+  for (let i = Math.max(1, closes.length - 20); i < closes.length; i++) if (closes[i - 1]) rets.push((closes[i] / closes[i - 1] - 1) * 100);
+  const mean = rets.reduce((a, b) => a + b, 0) / (rets.length || 1);
+  const vol = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length || 1)) || 1;
+  let est = score / 100 * vol * 1.1 + mom * 0.08;
+  est = Math.max(-9.9, Math.min(9.9, est));
+  return { sym, name, note: note || '', price: +price.toFixed(2), chg: +chg.toFixed(2), pct: +pct.toFixed(2), score, est: +est.toFixed(2), closes: closes.slice(-30).map(x => +x.toFixed(2)) };
+}
+
+async function fetchChart(sym) {
+  const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  const j = await r.json();
+  const res = j?.chart?.result?.[0];
+  const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
+  if (!res?.meta || closes.length < 2) return null;
+  return { price: res.meta.regularMarketPrice ?? closes[closes.length - 1], closes };
+}
+
+async function fetchItems(list) {
   const out = [];
   await Promise.all(list.map(async ([sym, name, note]) => {
     try {
-      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-      const j = await r.json();
-      const m = j?.chart?.result?.[0]?.meta;
-      const closes = (j?.chart?.result?.[0]?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
-      if (!m || closes.length < 2) return;
-      const price = m.regularMarketPrice ?? closes[closes.length - 1];
-      const prev = closes[closes.length - 2];
-      const chg = price - prev, pct = prev ? chg / prev * 100 : 0;
-      const ma = n => closes.slice(-n).reduce((a, b) => a + b, 0) / Math.min(n, closes.length);
-      let score = 0;
-      score += price > ma(5) ? 20 : -20;
-      score += price > ma(20) ? 25 : -25;
-      score += ma(5) > ma(20) ? 20 : -20;
-      const mom = closes.length > 6 ? (price / closes[closes.length - 6] - 1) * 100 : 0;
-      score += Math.max(-35, Math.min(35, Math.round(mom * 7)));
-      out.push({ sym, name, note, price: +price.toFixed(2), chg: +chg.toFixed(2), pct: +pct.toFixed(2), score, closes: closes.slice(-30).map(x => +x.toFixed(2)) });
+      let d = await fetchChart(sym);
+      if (!d && sym.endsWith('.TW')) { // 上櫃 ETF/股票在 Yahoo 是 .TWO
+        const alt = sym.replace(/\.TW$/, '.TWO');
+        d = await fetchChart(alt);
+        if (d) sym = alt;
+      }
+      if (d) out.push(calc(sym, name, note, d.price, d.closes));
     } catch {}
   }));
-  out.sort((a, b) => list.findIndex(x => x[0] === a.sym) - list.findIndex(x => x[0] === b.sym));
+  out.sort((a, b) => list.findIndex(x => x[0] === a.sym || x[0].replace(/\.TW$/, '.TWO') === a.sym) - list.findIndex(x => x[0] === b.sym || x[0].replace(/\.TW$/, '.TWO') === b.sym));
+  return out;
+}
+
+// 查詢解析：完整名稱、部分名稱（如「元大」「高股息」）、代號（如 0050、00631L、SPY）都要查得到
+async function resolve(q) {
+  if (ALL_NAMES[q]) return [[ALL_NAMES[q], q, '']];
+  if (/^etf$/i.test(q)) return [['0050.TW','元大台灣50','ETF'],['0056.TW','元大高股息','ETF'],['00878.TW','國泰永續高股息','ETF'],['006208.TW','富邦台50','ETF'],['00919.TW','群益台灣精選高息','ETF'],['SPY','標普500 ETF','美股ETF'],['QQQ','那斯達克100 ETF','美股ETF'],['VOO','先鋒標普500 ETF','美股ETF']];
+  if (/^\d{4,6}[A-Za-z]?$/.test(q)) {
+    const code = q.toUpperCase();
+    const name = CODE2NAME[code];
+    const sym = name ? TW_NAMES[name] : code + '.TW';
+    return [[sym, name || code, code]];
+  }
+  if (/^\d{2,3}$/.test(q)) { // 代號開頭，如 008 -> 00878 等
+    const hits = Object.keys(CODE2NAME).filter(c => c.startsWith(q)).sort().slice(0, 8);
+    if (hits.length) return hits.map(c => [TW_NAMES[CODE2NAME[c]], CODE2NAME[c], c]);
+  }
+  // 部分名稱比對（中文）：開頭符合優先、名稱短優先
+  const partial = Object.keys(ALL_NAMES).filter(n => n.includes(q))
+    .sort((a, b) => (b.startsWith(q) - a.startsWith(q)) || (a.length - b.length)).slice(0, 8);
+  if (partial.length) return partial.map(n => [ALL_NAMES[n], n, ALL_NAMES[n].replace(/\.TWO?$/, '')]);
+  if (/^[A-Za-z]{1,5}([.-][A-Za-z]+)?$/.test(q)) {
+    const sym = q.toUpperCase();
+    return [[sym, US_SYM_NAME[sym] || sym, sym]];
+  }
+  try {
+    const sr = await fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=5&newsCount=0`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const sj = await sr.json();
+    const hits = (sj?.quotes || []).filter(h => h.symbol && ['EQUITY','ETF','INDEX','CRYPTOCURRENCY'].includes(h.quoteType));
+    if (hits.length) return hits.slice(0, 5).map(h => [h.symbol, SYM2NAME[h.symbol] || h.shortname || h.symbol, h.symbol]);
+  } catch {}
+  return [];
+}
+
+async function rank(market) {
+  const codes = market === 'us' ? US_RANK : TW_RANK;
+  const syms = codes.map(c => market === 'us' ? c : c + '.TW');
+  const items = [];
+  // Yahoo spark 一次最多 20 檔，分批平行抓
+  const chunks = [];
+  for (let i = 0; i < syms.length; i += 20) chunks.push(syms.slice(i, i + 20));
+  await Promise.all(chunks.map(async chunk => {
+    try {
+      const r = await fetch(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${chunk.join(',')}&range=3mo&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+      const j = await r.json();
+      for (const entry of j?.spark?.result || []) {
+        const res = entry?.response?.[0];
+        const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
+        if (!res?.meta || closes.length < 10) continue;
+        const sym = entry.symbol;
+        const name = SYM2NAME[sym] || CODE2NAME[sym.replace(/\.TWO?$/, '')] || sym;
+        items.push(calc(sym, name, sym.replace(/\.TWO?$/, ''), res.meta.regularMarketPrice ?? closes[closes.length - 1], closes));
+      }
+    } catch {}
+  }));
+  items.sort((a, b) => b.est - a.est || b.score - a.score);
+  return items.slice(0, 20);
+}
+
+export default async function handler(req, res) {
+  const q = (req.query?.q || '').toString().trim();
+  if (req.query?.rank) {
+    const market = req.query.rank === 'us' ? 'us' : 'tw';
+    const items = await rank(market);
+    res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=900');
+    return res.status(200).json({ t: new Date().toISOString(), market, items });
+  }
+  let list = SYMS;
+  if (q && q.includes('|')) {
+    list = [];
+    for (const x of q.split('|').map(s => s.trim()).filter(Boolean).slice(0, 20)) {
+      const hit = await resolve(x);
+      if (hit.length) list.push(hit[0]);
+    }
+  } else if (q) {
+    list = await resolve(q);
+  }
+  const out = list.length ? await fetchItems(list) : [];
   res.setHeader('Cache-Control', 's-maxage=120, stale-while-revalidate=300');
   res.status(200).json({ t: new Date().toISOString(), items: out });
 }
