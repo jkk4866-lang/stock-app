@@ -99,38 +99,80 @@ async function resolve(q) {
   return [];
 }
 
-async function rank(market) {
-  const codes = market === 'us' ? US_RANK : TW_RANK;
-  const syms = codes.map(c => market === 'us' ? c : c + '.TW');
-  const items = [];
-  // Yahoo spark 一次最多 20 檔，分批平行抓
+async function sparkItems(syms, range) {
+  const entries = [];
+  // Yahoo spark 一次最多 20 檔；每組 12 批平行抓，避免一次開上百個請求被擋
   const chunks = [];
   for (let i = 0; i < syms.length; i += 20) chunks.push(syms.slice(i, i + 20));
-  await Promise.all(chunks.map(async chunk => {
-    try {
-      const r = await fetch(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${chunk.join(',')}&range=3mo&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-      const j = await r.json();
-      for (const entry of j?.spark?.result || []) {
-        const res = entry?.response?.[0];
-        const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
-        if (!res?.meta || closes.length < 10) continue;
-        const sym = entry.symbol;
-        const name = SYM2NAME[sym] || CODE2NAME[sym.replace(/\.TWO?$/, '')] || sym;
-        items.push(calc(sym, name, sym.replace(/\.TWO?$/, ''), res.meta.regularMarketPrice ?? closes[closes.length - 1], closes));
-      }
-    } catch {}
-  }));
+  for (let i = 0; i < chunks.length; i += 12) {
+    await Promise.all(chunks.slice(i, i + 12).map(async chunk => {
+      try {
+        const r = await fetch(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${chunk.join(',')}&range=${range}&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        const j = await r.json();
+        for (const entry of j?.spark?.result || []) entries.push(entry);
+      } catch {}
+    }));
+  }
+  return entries;
+}
+
+async function rank(market) {
+  if (market === 'us') {
+    const items = [];
+    for (const entry of await sparkItems(US_RANK, '3mo')) {
+      const res = entry?.response?.[0];
+      const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
+      if (!res?.meta || closes.length < 10) continue;
+      const sym = entry.symbol;
+      items.push(calc(sym, SYM2NAME[sym] || sym, sym, res.meta.regularMarketPrice ?? closes[closes.length - 1], closes));
+    }
+    items.sort((a, b) => b.est - a.est || b.score - a.score);
+    return { items: items.slice(0, 20), scanned: US_RANK.length, pool: items.length };
+  }
+  // 台股榜：掃全市場（上市+上櫃約 2000 檔普通股 + 熱門 ETF），不再只看 59 檔熱門股
+  const symSet = new Set(Object.values(TW_NAMES).filter(s => /^\d{4}\.TWO?$/.test(s)));
+  for (const c of TW_RANK) if (![...symSet].some(s => s.startsWith(c + '.'))) symSet.add(c + '.TW');
+  const syms = [...symSet];
+  const hot = new Set(TW_RANK);
+  const items = [];
+  let scanned = 0;
+  for (const entry of await sparkItems(syms, '2mo')) {
+    scanned++;
+    const res = entry?.response?.[0];
+    const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
+    if (!res?.meta || closes.length < 15) continue;
+    const sym = entry.symbol;
+    const code = sym.replace(/\.TWO?$/, '');
+    const price = res.meta.regularMarketPrice ?? closes[closes.length - 1];
+    // 流動性過濾：股價 10 元以下、今日成交金額不到 800 萬的冷門股不進榜（熱門股例外），避免沒量小股灌榜
+    const tradeValue = price * (res.meta.regularMarketVolume || 0);
+    if (price < 10 || (tradeValue < 8000000 && !hot.has(code))) continue;
+    const name = SYM2NAME[sym] || CODE2NAME[code] || sym;
+    items.push(calc(sym, name, code, price, closes));
+  }
   items.sort((a, b) => b.est - a.est || b.score - a.score);
-  return items.slice(0, 20);
+  if (items.length < 20) { // 全市場抓取失敗時退回舊熱門股池，不讓榜空白
+    const fb = [];
+    for (const entry of await sparkItems(TW_RANK.map(c => c + '.TW'), '3mo')) {
+      const res = entry?.response?.[0];
+      const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
+      if (!res?.meta || closes.length < 10) continue;
+      const sym = entry.symbol;
+      fb.push(calc(sym, SYM2NAME[sym] || sym, sym.replace(/\.TWO?$/, ''), res.meta.regularMarketPrice ?? closes[closes.length - 1], closes));
+    }
+    fb.sort((a, b) => b.est - a.est || b.score - a.score);
+    return { items: fb.slice(0, 20), scanned, pool: fb.length, fallback: true };
+  }
+  return { items: items.slice(0, 20), scanned, pool: items.length };
 }
 
 export default async function handler(req, res) {
   const q = (req.query?.q || '').toString().trim();
   if (req.query?.rank) {
     const market = req.query.rank === 'us' ? 'us' : 'tw';
-    const items = await rank(market);
+    const { items, scanned, pool, fallback } = await rank(market);
     res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=900');
-    return res.status(200).json({ t: new Date().toISOString(), market, items });
+    return res.status(200).json({ t: new Date().toISOString(), market, items, scanned, pool, fallback: !!fallback });
   }
   let list = SYMS;
   if (q && q.includes('|')) {
