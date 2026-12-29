@@ -49,7 +49,8 @@ async function fetchChart(sym) {
   const res = j?.chart?.result?.[0];
   const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
   if (!res?.meta || closes.length < 2) return null;
-  return { price: res.meta.regularMarketPrice ?? closes[closes.length - 1], closes };
+  const volumes = (res?.indicators?.quote?.[0]?.volume || []).filter(x => x != null && x > 0);
+  return { price: res.meta.regularMarketPrice ?? closes[closes.length - 1], closes, volumes, volume: res.meta.regularMarketVolume || 0 };
 }
 
 async function fetchItems(list) {
@@ -167,9 +168,9 @@ async function rank(market) {
       fb.push(calc(sym, SYM2NAME[sym] || sym, sym.replace(/\.TWO?$/, ''), res.meta.regularMarketPrice ?? closes[closes.length - 1], closes));
     }
     fb.sort((a, b) => b.est - a.est || b.score - a.score);
-    return { items: fb.slice(0, 20), limitup: limitUpList(fb), scanned, pool: fb.length, fallback: true };
+    return { items: fb.slice(0, 20), limitup: await enrichLimitUp(limitUpList(fb)), scanned, pool: fb.length, fallback: true };
   }
-  return { items: items.slice(0, 20), limitup: limitUpList(items), scanned, pool: items.length };
+  return { items: items.slice(0, 20), limitup: await enrichLimitUp(limitUpList(items)), scanned, pool: items.length };
 }
 
 // 明天預計漲停：預估漲幅接近漲停 + 今日強勢 + 量能放大，算機率分數取前 10（模型估計，不是保證）
@@ -189,9 +190,26 @@ function limitUpList(items) {
     return { ...x, limitScore: Math.round(ls), reasons: reasons.slice(0, 3) };
   });
   let cand = scored.filter(x => x.est >= 7 && x.pct >= 3);
-  if (cand.length < 10) cand = cand.concat(scored.filter(x => x.est >= 5 && x.pct >= 0 && !cand.includes(x)));
+  if (cand.length < 10) cand = cand.concat(scored.filter(x => x.est >= 5 && x.pct >= 2.5 && !cand.includes(x)));
   cand.sort((a, b) => b.limitScore - a.limitScore || b.est - a.est);
-  return cand.slice(0, 10);
+  return cand.slice(0, 20);
+}
+
+async function enrichLimitUp(list) {
+  await Promise.all(list.map(async x => {
+    try {
+      const d = await fetchChart(x.sym);
+      const vols = d?.volumes || [];
+      const avg = vols.length > 6 ? vols.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
+      if (avg && d.volume) {
+        x.volRatio = +(d.volume / avg).toFixed(2);
+        if (x.volRatio >= 2) { x.reasons = ['爆量 ' + x.volRatio + ' 倍', ...x.reasons].slice(0, 3); x.limitScore += 10; }
+        else if (x.volRatio >= 1.5) { x.reasons = ['量能放大 ' + x.volRatio + ' 倍', ...x.reasons].slice(0, 3); x.limitScore += 6; }
+      }
+    } catch {}
+  }));
+  list.sort((a, b) => b.limitScore - a.limitScore || b.est - a.est);
+  return list.slice(0, 10);
 }
 
 export default async function handler(req, res) {
