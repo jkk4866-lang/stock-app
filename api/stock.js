@@ -40,7 +40,48 @@ function calc(sym, name, note, price, closes) {
   let est = score / 100 * vol * 1.1 + mom * 0.08;
   est = Math.max(-9.9, Math.min(9.9, est));
   const prevPct = closes.length > 2 && closes[closes.length - 3] ? (closes[closes.length - 2] / closes[closes.length - 3] - 1) * 100 : 0;
-  return { sym, name, note: note || '', price: +price.toFixed(2), chg: +chg.toFixed(2), pct: +pct.toFixed(2), score, est: +est.toFixed(2), mom: +mom.toFixed(2), prevPct: +prevPct.toFixed(2), closes: closes.slice(-30).map(x => +x.toFixed(2)) };
+  // 白話理由說明：把模型實際用的訊號翻成看得懂的話，漲寫看漲理由、跌寫看跌理由、矛盾就老實說多空交戰
+  const ma5 = ma(5), ma20 = ma(20), sig = [];
+  sig.push(price > ma5 ? [1, '📈 股價站在 5 日平均線（' + ma5.toFixed(2) + '）上面，短線買盤比較強']
+                       : [-1, '📉 股價跌到 5 日平均線（' + ma5.toFixed(2) + '）下面，短線賣壓比較重']);
+  sig.push(price > ma20 ? [1, '📈 股價在 20 日平均線（月線 ' + ma20.toFixed(2) + '）上面，中期趨勢向上']
+                        : [-1, '📉 股價在 20 日平均線（月線 ' + ma20.toFixed(2) + '）下面，中期趨勢偏弱']);
+  sig.push(ma5 > ma20 ? [1, '📈 5 日均線在 20 日均線上面，均線多頭排列，趨勢偏漲']
+                      : [-1, '📉 5 日均線在 20 日均線下面，均線空頭排列，趨勢偏跌']);
+  if (mom >= 10) sig.push([1, '🔥 近一週大漲 ' + mom.toFixed(1) + '%，動能很強，容易續漲']);
+  else if (mom >= 3) sig.push([1, '📈 近一週漲 ' + mom.toFixed(1) + '%，走勢偏強']);
+  else if (mom <= -10) sig.push([-1, '🧊 近一週大跌 ' + Math.abs(mom).toFixed(1) + '%，賣壓還沒結束']);
+  else if (mom <= -3) sig.push([-1, '📉 近一週跌 ' + Math.abs(mom).toFixed(1) + '%，走勢偏弱']);
+  else sig.push([0, '➖ 近一週漲跌不大（' + (mom > 0 ? '+' : '') + mom.toFixed(1) + '%），方向不明確']);
+  if (pct >= 9.5 && prevPct >= 9.5) sig.push([1, '🔥 已經連續漲停，氣勢很強；但隔天開高洗盤的風險也大']);
+  else if (pct >= 9.5) sig.push([1, '🔥 今天漲停鎖住，買盤很強']);
+  else if (pct >= 5) sig.push([1, '📈 今天大漲 ' + pct.toFixed(1) + '%，買盤積極']);
+  else if (pct >= 2) sig.push([1, '📈 今天漲 ' + pct.toFixed(1) + '%，買盤占上風']);
+  else if (pct <= -9.5) sig.push([-1, '🧊 今天跌停，賣壓很重']);
+  else if (pct <= -5) sig.push([-1, '📉 今天大跌 ' + Math.abs(pct).toFixed(1) + '%，賣壓沉重']);
+  else if (pct <= -2) sig.push([-1, '📉 今天跌 ' + Math.abs(pct).toFixed(1) + '%，賣壓占上風']);
+  if (vol >= 3) sig.push([0, '⚠️ 這支股票平常一天漲跌就很大（約 ' + vol.toFixed(1) + '%），預估數字會比較大，風險也高']);
+  else if (vol <= 0.8) sig.push([0, '➖ 這支股票走勢比較平穩，平常漲跌幅度不大']);
+  const upN = sig.filter(x => x[0] > 0).length, dnN = sig.filter(x => x[0] < 0).length;
+  const estR = +est.toFixed(2);
+  let whySum;
+  if (upN && dnN && Math.abs(score) < 45) whySum = '⚖️ 多空訊號都有（看漲 ' + upN + ' 個、看跌 ' + dnN + ' 個），方向比較不確定，模型估計明日 ' + (estR > 0 ? '+' : '') + estR + '%，要特別小心。';
+  else if (estR >= 0.5) whySum = '綜合來看：看漲訊號比較多，模型認為明天偏漲，預估 +' + estR + '%。';
+  else if (estR <= -0.5) whySum = '綜合來看：看跌訊號比較多，模型認為明天偏跌，預估 ' + estR + '%。';
+  else whySum = '綜合來看：訊號不強，模型估計明天漲跌不大（' + (estR > 0 ? '+' : '') + estR + '%）。';
+  return { sym, name, note: note || '', price: +price.toFixed(2), chg: +chg.toFixed(2), pct: +pct.toFixed(2), score, est: estR, mom: +mom.toFixed(2), prevPct: +prevPct.toFixed(2), why: sig.map(x => x[1]), whySum, closes: closes.slice(-30).map(x => +x.toFixed(2)) };
+}
+
+// 有量能資料時，把爆量/量縮理由補進 why（放在最前面，最重要）
+function addVolWhy(it, volRatio) {
+  if (!volRatio) return it;
+  it.volRatio = volRatio;
+  let line = null;
+  if (volRatio >= 2) line = '🔥 今天成交量爆量 ' + volRatio + ' 倍（跟近 5 日平均比），買賣很熱絡';
+  else if (volRatio >= 1.5) line = '📊 今天成交量放大 ' + volRatio + ' 倍，市場關注度提高';
+  else if (volRatio <= 0.6) line = '➖ 今天成交量偏小（只有平常的 ' + volRatio + ' 倍），買盤不積極';
+  if (line && it.why && !it.why.some(w => w.includes('成交量'))) it.why = [line, ...it.why];
+  return it;
 }
 
 async function fetchChart(sym) {
@@ -63,7 +104,12 @@ async function fetchItems(list) {
         d = await fetchChart(alt);
         if (d) sym = alt;
       }
-      if (d) out.push(calc(sym, name, note, d.price, d.closes));
+      if (d) {
+        const it = calc(sym, name, note, d.price, d.closes);
+        const avg = d.volumes.length > 6 ? d.volumes.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
+        if (avg && d.volume) addVolWhy(it, +(d.volume / avg).toFixed(2));
+        out.push(it);
+      }
     } catch {}
   }));
   out.sort((a, b) => list.findIndex(x => x[0] === a.sym || x[0].replace(/\.TW$/, '.TWO') === a.sym) - list.findIndex(x => x[0] === b.sym || x[0].replace(/\.TW$/, '.TWO') === b.sym));
@@ -153,7 +199,7 @@ async function rank(market) {
     const it = calc(sym, name, code, price, closes);
     const vols = (res?.indicators?.quote?.[0]?.volume || []).filter(x => x != null && x > 0);
     const avgVol = vols.length > 6 ? vols.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
-    it.volRatio = avgVol && res.meta.regularMarketVolume ? +(res.meta.regularMarketVolume / avgVol).toFixed(2) : null;
+    if (avgVol && res.meta.regularMarketVolume) addVolWhy(it, +(res.meta.regularMarketVolume / avgVol).toFixed(2));
     it.tradeValue = Math.round(tradeValue);
     items.push(it);
   }
@@ -202,7 +248,7 @@ async function enrichLimitUp(list) {
       const vols = d?.volumes || [];
       const avg = vols.length > 6 ? vols.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
       if (avg && d.volume) {
-        x.volRatio = +(d.volume / avg).toFixed(2);
+        addVolWhy(x, +(d.volume / avg).toFixed(2));
         if (x.volRatio >= 2) { x.reasons = ['爆量 ' + x.volRatio + ' 倍', ...x.reasons].slice(0, 3); x.limitScore += 10; }
         else if (x.volRatio >= 1.5) { x.reasons = ['量能放大 ' + x.volRatio + ' 倍', ...x.reasons].slice(0, 3); x.limitScore += 6; }
       }
