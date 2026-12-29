@@ -28,12 +28,15 @@ input{flex:1;padding:16px;border-radius:16px;border:2px solid #ccc;font-size:20p
 .rno{font-size:30px;font-weight:900;color:#b3541e;min-width:44px;text-align:center}
 .rmid{flex:1;min-width:0}.rname{font-size:23px;font-weight:800}.rsub{color:#8a7a68;font-size:16px;margin-top:2px}
 .rest{font-size:28px;font-weight:900;text-align:right}.rest small{display:block;font-size:15px;color:#8a7a68;font-weight:700}
+.whybox{margin-top:10px;background:#faf6ee;border-radius:14px;padding:12px 16px;font-size:18px;line-height:1.75;text-align:left}
+.whybox .wt{font-weight:800;font-size:19px;margin-bottom:4px}
+.whybox ul{margin:4px 0;padding-left:22px}.whysum{font-weight:700;margin-top:6px}
 </style></head><body>
 <h1>📈 股市看盤</h1><div class="sub" id="t">載入中…</div>
 <div class="row"><input id="q" placeholder="打名稱或代號，如：友達、0050、元大"><button class="btn" onclick="search()">查詢</button></div>
 <div class="tabs"><button class="tab on" id="tab-fav" onclick="show('fav')">⭐ 我的自選</button><button class="tab" id="tab-limit" onclick="show('limit')">🔥 明天預計漲停</button><button class="tab" id="tab-rank" onclick="show('rank')">🏆 明日漲幅榜</button><button class="tab" id="tab-tw" onclick="show('tw')">🇹🇼 台股</button><button class="tab" id="tab-us" onclick="show('us')">🇺🇸 美股</button></div>
 <div class="grid" id="g"></div>
-<div class="foot">🔴 紅色是漲、🟢 綠色是跌（台股習慣）。<br>「預測走勢」是預測下一個交易日，依均線和近一週漲勢計算，+100 最偏多、-100 最偏空。「明日漲幅榜」和「明天預計漲停」的預估都是模型估計，只是機率參考，不是保證漲停；連續漲停的股票隔天開高洗盤風險大，買賣前請再確認。ETF 也可以查，如 0050、00878、SPY，或打「元大」「高股息」。<br>點任一張卡片可以看大圖和說明。行情為延遲報價。</div>
+<div class="foot">🔴 紅色是漲、🟢 綠色是跌（台股習慣）。<br>「預測走勢」是預測下一個交易日，依均線、近一週漲勢和成交量計算，每支股票下面都有白話理由說明為什麼看漲或看跌，+100 最偏多、-100 最偏空。「明日漲幅榜」和「明天預計漲停」的預估都是模型估計，只是機率參考，不是保證漲停；連續漲停的股票隔天開高洗盤風險大，買賣前請再確認。ETF 也可以查，如 0050、00878、SPY，或打「元大」「高股息」。<br>點任一張卡片可以看大圖和說明。行情為延遲報價。</div>
 <div id="mask" onclick="if(event.target===this)this.style.display='none'"><div id="sheet"></div></div>
 <script>
 let ALL=[],MODE='fav',SEARCH=[],RANK={tw:null,us:null},RANKM='tw',LIMIT=null;let FAV=JSON.parse(localStorage.getItem('fav')||'["友達","台積電"]');
@@ -45,10 +48,13 @@ function nextDay(){const d=new Date(new Date().toLocaleString('en-US',{timeZone:
 function badge(x){const label=x.score>=15?'偏多':x.score<=-15?'偏空':'中性';
 const col=x.score>=15?'#c0392b':x.score<=-15?'#1e8449':'#888';
 return `<span class="badge" style="color:${col};border-color:${col}">預測 ${nextDay()} 走勢：${label} ${x.score>0?'+':''}${x.score}</span>`}
+function whyBox(x,n){if(!x.why||!x.why.length)return '';
+const dir=x.est>=0.5?'為什麼預測明天漲？':x.est<=-0.5?'為什麼預測明天跌？':'為什麼這樣預測？';
+return `<div class="whybox"><div class="wt">💡 ${dir}</div><ul>${x.why.slice(0,n||99).map(w=>`<li>${w}</li>`).join('')}</ul>${x.whySum?`<div class="whysum">${x.whySum}</div>`:''}<div style="color:#8a7a68;font-size:15px">模型估計，不是保證。${n&&x.why.length>n?'點進去看全部理由。':''}</div></div>`}
 function card(x,i){const up=x.chg>=0;
 return `<div class="card" onclick="detail(${i})"><div><span class="name">${x.name}</span><span class="note">${x.note||x.sym}</span></div>
 <div class="price">${x.price}</div><div class="chg ${up?'up':'down'}">${up?'▲ 漲':'▼ 跌'} ${Math.abs(x.chg)}（${x.pct>0?'+':''}${x.pct}%）</div>
-${spark(x.closes,up)}<div class="est ${x.est>=0?'up':'down'}">預估明日 ${x.est>0?'+':''}${x.est}%</div>${badge(x)}</div>`}
+${spark(x.closes,up)}<div class="est ${x.est>=0?'up':'down'}">預估明日 ${x.est>0?'+':''}${x.est}%</div>${x.whySum?`<div style="font-size:17px;line-height:1.6;margin-top:6px">${x.whySum}</div>`:''}${badge(x)}</div>`}
 function merge(items){items.forEach(it=>{const ex=ALL.findIndex(x=>x.sym===it.sym);if(ex>=0)ALL[ex]=it;else ALL.push(it);});}
 function render(){const g=document.getElementById('g');
 ['fav','limit','rank','tw','us'].forEach(m=>document.getElementById('tab-'+m).className='tab'+(MODE===m?' on':''));
@@ -62,15 +68,15 @@ g.innerHTML=items.map(x=>card(x,ALL.indexOf(x))).join('')||(MODE==='fav'?'還沒
 function renderRank(){const g=document.getElementById('g');const items=RANK[RANKM];
 const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🏆 明日預測漲幅榜（預測 ${nextDay()}）</div><div class="rs">${RANKM==='tw'?'台股榜掃描全市場約 2000 檔（上市＋上櫃），挑出模型預估明天漲最多的 20 檔。':'美股榜從熱門股和 ETF 裡挑出模型預估明天漲最多的。'}漲幅只是估計、不是保證。</div><div class="mkt"><button class="${RANKM==='tw'?'on':''}" onclick="rankMarket('tw')">🇹🇼 台股榜</button><button class="${RANKM==='us'?'on':''}" onclick="rankMarket('us')">🇺🇸 美股榜</button></div></div>`;
 if(!items){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">掃描全市場計算中，約 10 秒，請等一下…</div>';return;}
-g.innerHTML=head+items.map((x,i)=>`<div class="rrow" style="grid-column:1/-1" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div></div><div class="rest ${x.est>=0?'up':'down'}">${x.est>0?'+':''}${x.est}%<small>預估明日漲幅</small></div></div>`).join('');}
+g.innerHTML=head+items.map((x,i)=>`<div class="rrow" style="grid-column:1/-1;align-items:flex-start" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div>${whyBox(x,3)}</div><div class="rest ${x.est>=0?'up':'down'}">${x.est>0?'+':''}${x.est}%<small>預估明日漲幅</small></div></div>`).join('');}
 
 function renderLimit(){const g=document.getElementById('g');
 const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🔥 明天預計漲停（預測 ${nextDay()}）</div><div class="rs">掃描全市場約 2000 檔，挑預估漲幅接近漲停、今天又強勢爆量的前 10 檔。只是模型估計、不是保證漲停；連續漲停隔天開高洗盤風險大，不要追高。</div></div>`;
 if(!LIMIT){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">掃描全市場計算中，約 10 秒，請等一下…</div>';return;}
 if(!LIMIT.length){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">今天沒有符合條件的股票。</div>';return;}
-g.innerHTML=head+LIMIT.map((x,i)=>`<div class="rrow" style="grid-column:1/-1" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">🔥${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div><div class="rsub">${(x.reasons||[]).join('・')}</div></div><div class="rest up">${x.est>0?'+':''}${x.est}%<small>預估明日漲幅</small></div></div>`).join('');}
+g.innerHTML=head+LIMIT.map((x,i)=>`<div class="rrow" style="grid-column:1/-1;align-items:flex-start" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">🔥${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div><div class="rsub">${(x.reasons||[]).join('・')}</div>${whyBox(x,3)}</div><div class="rest up">${x.est>0?'+':''}${x.est}%<small>預估明日漲幅</small></div></div>`).join('');}
 async function loadRank(){if(RANK[RANKM]){render();return;}render();
-try{const r=await fetch('/api/stock?rank='+RANKM+'&v=6');const j=await r.json();RANK[RANKM]=j.items;merge(j.items);if(RANKM==='tw'){LIMIT=j.limitup||[];merge(LIMIT);}}catch(e){RANK[RANKM]=[];if(RANKM==='tw')LIMIT=[];}
+try{const r=await fetch('/api/stock?rank='+RANKM+'&v=7');const j=await r.json();RANK[RANKM]=j.items;merge(j.items);if(RANKM==='tw'){LIMIT=j.limitup||[];merge(LIMIT);}}catch(e){RANK[RANKM]=[];if(RANKM==='tw')LIMIT=[];}
 if(MODE==='rank'||MODE==='limit')render();}
 function rankMarket(m){RANKM=m;loadRank();}
 function toggleFav(name){if(FAV.includes(name))FAV=FAV.filter(x=>x!==name);else FAV.push(name);
@@ -81,7 +87,7 @@ const ma5=x.closes.slice(-5).reduce((a,b)=>a+b,0)/5;
 document.getElementById('sheet').innerHTML=`<h2>${x.name} <span class="note">${x.sym}</span></h2>
 <div class="big">${x.price}</div><div class="chg ${up?'up':'down'}">${up?'▲ 漲':'▼ 跌'} ${Math.abs(x.chg)}（${x.pct>0?'+':''}${x.pct}%）</div>
 ${spark(x.closes,up,140)}${badge(x)}
-<div class="why">這是最近 30 天的走勢圖。<br>目前股價在 5 日平均線（${ma5.toFixed(2)}）的<b>${x.price>=ma5?'上面，短線偏強':'下面，短線偏弱'}</b>。<br>預估明日漲幅 ${x.est>0?'+':''}${x.est}%（模型估計，不是保證）。<br>預測 ${nextDay()} 走勢分數 ${x.score>0?'+':''}${x.score}，${x.score>=15?'偏多，'+nextDay()+' 上漲機率較高':x.score<=-15?'偏空，'+nextDay()+' 下跌機率較高':'中性，方向不明顯'}，但新聞一出來就可能改變，買賣前請再確認。</div>
+<div class="why">這是最近 30 天的走勢圖。預估明日漲幅 ${x.est>0?'+':''}${x.est}%（模型估計，不是保證）。預測 ${nextDay()} 走勢分數 ${x.score>0?'+':''}${x.score}，${x.score>=15?'偏多，上漲機率較高':x.score<=-15?'偏空，下跌機率較高':'中性，方向不明顯'}，但新聞一出來就可能改變，買賣前請再確認。</div>${whyBox(x)}
 <button class="btn close" style="background:${FAV.includes(x.name)?'#888':'#e67e22'}" onclick="toggleFav('${x.name}')">${FAV.includes(x.name)?'★ 已在自選，點我移除':'☆ 加入我的自選'}</button>
 <button class="btn close" onclick="document.getElementById('mask').style.display='none'">關閉</button>`;
 document.getElementById('mask').style.display='block';}
@@ -99,4 +105,4 @@ function search(){const v=document.getElementById('q').value.trim();if(v)load(v)
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
 load();
 </script></body></html>
-<!-- v6 limitup-predict -->
+<!-- v7 why-reasons -->
