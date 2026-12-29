@@ -59,8 +59,8 @@ else if(MODE==='fav')items=ALL.filter(x=>FAV.includes(x.name)||FAV.includes(x.sy
 else items=ALL.filter(x=>MODE==='tw'?TW.includes(x.sym):!TW.includes(x.sym));
 g.innerHTML=items.map(x=>card(x,ALL.indexOf(x))).join('')||(MODE==='fav'?'還沒有自選股票。用上面的查詢找股票，點卡片裡的「加入自選」就會出現在這裡。':'載入中…');}
 function renderRank(){const g=document.getElementById('g');const items=RANK[RANKM];
-const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🏆 明日預測漲幅榜（預測 ${nextDay()}）</div><div class="rs">從熱門股和 ETF 裡挑出模型預估明天漲最多的，漲幅只是估計、不是保證。</div><div class="mkt"><button class="${RANKM==='tw'?'on':''}" onclick="rankMarket('tw')">🇹🇼 台股榜</button><button class="${RANKM==='us'?'on':''}" onclick="rankMarket('us')">🇺🇸 美股榜</button></div></div>`;
-if(!items){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">計算中，請等一下…</div>';return;}
+const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🏆 明日預測漲幅榜（預測 ${nextDay()}）</div><div class="rs">${RANKM==='tw'?'台股榜掃描全市場約 2000 檔（上市＋上櫃），挑出模型預估明天漲最多的 20 檔。':'美股榜從熱門股和 ETF 裡挑出模型預估明天漲最多的。'}漲幅只是估計、不是保證。</div><div class="mkt"><button class="${RANKM==='tw'?'on':''}" onclick="rankMarket('tw')">🇹🇼 台股榜</button><button class="${RANKM==='us'?'on':''}" onclick="rankMarket('us')">🇺🇸 美股榜</button></div></div>`;
+if(!items){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">掃描全市場計算中，約 10 秒，請等一下…</div>';return;}
 g.innerHTML=head+items.map((x,i)=>`<div class="rrow" style="grid-column:1/-1" onclick="detail(${ALL.indexOf(x)})"><div class="rno">${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div></div><div class="rest ${x.est>=0?'up':'down'}">${x.est>0?'+':''}${x.est}%<small>預估明日漲幅</small></div></div>`).join('');}
 async function loadRank(){if(RANK[RANKM]){render();return;}render();
 try{const r=await fetch('/api/stock?rank='+RANKM);const j=await r.json();RANK[RANKM]=j.items;merge(j.items);}catch(e){RANK[RANKM]=[];}
@@ -92,4 +92,4 @@ function search(){const v=document.getElementById('q').value.trim();if(v)load(v)
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
 load();
 </script></body></html>
-<!-- v4 rank+etf-search -->
+<!-- v5 full-market-rank -->
