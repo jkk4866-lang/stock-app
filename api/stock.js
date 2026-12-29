@@ -39,7 +39,8 @@ function calc(sym, name, note, price, closes) {
   const vol = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length || 1)) || 1;
   let est = score / 100 * vol * 1.1 + mom * 0.08;
   est = Math.max(-9.9, Math.min(9.9, est));
-  return { sym, name, note: note || '', price: +price.toFixed(2), chg: +chg.toFixed(2), pct: +pct.toFixed(2), score, est: +est.toFixed(2), closes: closes.slice(-30).map(x => +x.toFixed(2)) };
+  const prevPct = closes.length > 2 && closes[closes.length - 3] ? (closes[closes.length - 2] / closes[closes.length - 3] - 1) * 100 : 0;
+  return { sym, name, note: note || '', price: +price.toFixed(2), chg: +chg.toFixed(2), pct: +pct.toFixed(2), score, est: +est.toFixed(2), mom: +mom.toFixed(2), prevPct: +prevPct.toFixed(2), closes: closes.slice(-30).map(x => +x.toFixed(2)) };
 }
 
 async function fetchChart(sym) {
@@ -148,7 +149,12 @@ async function rank(market) {
     const tradeValue = price * (res.meta.regularMarketVolume || 0);
     if (price < 10 || (tradeValue < 8000000 && !hot.has(code))) continue;
     const name = SYM2NAME[sym] || CODE2NAME[code] || sym;
-    items.push(calc(sym, name, code, price, closes));
+    const it = calc(sym, name, code, price, closes);
+    const vols = (res?.indicators?.quote?.[0]?.volume || []).filter(x => x != null && x > 0);
+    const avgVol = vols.length > 6 ? vols.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
+    it.volRatio = avgVol && res.meta.regularMarketVolume ? +(res.meta.regularMarketVolume / avgVol).toFixed(2) : null;
+    it.tradeValue = Math.round(tradeValue);
+    items.push(it);
   }
   items.sort((a, b) => b.est - a.est || b.score - a.score);
   if (items.length < 20) { // 全市場抓取失敗時退回舊熱門股池，不讓榜空白
@@ -161,18 +167,40 @@ async function rank(market) {
       fb.push(calc(sym, SYM2NAME[sym] || sym, sym.replace(/\.TWO?$/, ''), res.meta.regularMarketPrice ?? closes[closes.length - 1], closes));
     }
     fb.sort((a, b) => b.est - a.est || b.score - a.score);
-    return { items: fb.slice(0, 20), scanned, pool: fb.length, fallback: true };
+    return { items: fb.slice(0, 20), limitup: limitUpList(fb), scanned, pool: fb.length, fallback: true };
   }
-  return { items: items.slice(0, 20), scanned, pool: items.length };
+  return { items: items.slice(0, 20), limitup: limitUpList(items), scanned, pool: items.length };
+}
+
+// 明天預計漲停：預估漲幅接近漲停 + 今日強勢 + 量能放大，算機率分數取前 10（模型估計，不是保證）
+function limitUpList(items) {
+  const scored = items.map(x => {
+    const reasons = [];
+    let ls = x.est * 6 + Math.max(0, x.pct) * 2 + Math.max(0, x.score) * 0.3;
+    if (x.pct >= 9.5 && x.prevPct >= 9.5) { reasons.push('連續漲停'); ls += 12; }
+    else if (x.pct >= 9.5) { reasons.push('今日漲停'); ls += 8; }
+    else if (x.pct >= 5) { reasons.push('今日大漲 ' + x.pct + '%'); ls += 5; }
+    else if (x.pct >= 3) reasons.push('今日強勢 +' + x.pct + '%');
+    if (x.volRatio >= 2) { reasons.push('爆量 ' + x.volRatio + ' 倍'); ls += 10; }
+    else if (x.volRatio >= 1.5) { reasons.push('量能放大 ' + x.volRatio + ' 倍'); ls += 6; }
+    if (x.score >= 80) reasons.push('均線多頭排列');
+    if (x.mom >= 15) reasons.push('近一週漲 ' + x.mom + '%');
+    if (x.est >= 9) reasons.push('預估接近漲停');
+    return { ...x, limitScore: Math.round(ls), reasons: reasons.slice(0, 3) };
+  });
+  let cand = scored.filter(x => x.est >= 7 && x.pct >= 3);
+  if (cand.length < 10) cand = cand.concat(scored.filter(x => x.est >= 5 && x.pct >= 0 && !cand.includes(x)));
+  cand.sort((a, b) => b.limitScore - a.limitScore || b.est - a.est);
+  return cand.slice(0, 10);
 }
 
 export default async function handler(req, res) {
   const q = (req.query?.q || '').toString().trim();
   if (req.query?.rank) {
     const market = req.query.rank === 'us' ? 'us' : 'tw';
-    const { items, scanned, pool, fallback } = await rank(market);
+    const { items, limitup, scanned, pool, fallback } = await rank(market);
     res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=900');
-    return res.status(200).json({ t: new Date().toISOString(), market, items, scanned, pool, fallback: !!fallback });
+    return res.status(200).json({ t: new Date().toISOString(), market, items, limitup: limitup || [], scanned, pool, fallback: !!fallback });
   }
   let list = SYMS;
   if (q && q.includes('|')) {
