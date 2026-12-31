@@ -164,6 +164,52 @@ async function sparkItems(syms, range) {
   return entries;
 }
 
+
+// 族群熱力：代表股清單（用掃描到的今日漲跌聚合，不另外抓資料）
+const SECTORS = [
+  ['半導體', ['2330','2303','3711','2454','3661','3443','3034','2379','6770','5347']],
+  ['記憶體', ['2408','2344','2337','8299']],
+  ['PCB／載板', ['3037','8046','3189','4958','2383','6213','2368','3044','2313','2367']],
+  ['光通訊', ['4979','3163','3450','3363','6442','3081']],
+  ['AI 伺服器／散熱', ['2382','3231','6669','3017','3324','3653','2376','2356','2324','2357']],
+  ['面板／顯示', ['2409','3481','6116','8069']],
+  ['金融', ['2881','2882','2891','2884','2886','2885','2892','5880','2880','2883','2890']],
+  ['航運', ['2603','2609','2615','2618','2610','2606','2637']],
+  ['被動元件', ['2327','2492','3026']],
+  ['生技醫療', ['4174','6541','6733','6446','6472']],
+  ['塑化／傳產', ['1301','1303','1326','2002','1216','2912']],
+];
+function sectorStats(codeMap) {
+  const out = [];
+  for (const [name, codes] of SECTORS) {
+    const ms = codes.map(c => codeMap[c]).filter(Boolean);
+    if (ms.length < 2) continue;
+    const avg = ms.reduce((a, x) => a + x.pct, 0) / ms.length;
+    const up = ms.filter(x => x.pct > 0).length;
+    const leader = [...ms].sort((a, b) => b.pct - a.pct)[0];
+    const laggard = [...ms].sort((a, b) => a.pct - b.pct)[0];
+    let line;
+    if (avg >= 2) line = '今天資金明顯往這個族群跑，平均漲 ' + avg.toFixed(1) + '%，' + ms.length + ' 支代表股有 ' + up + ' 支上漲，領漲的是' + leader.name + '（' + (leader.pct > 0 ? '+' : '') + leader.pct.toFixed(1) + '%）。';
+    else if (avg >= 0.5) line = '今天小漲，平均 +' + avg.toFixed(1) + '%，' + ms.length + ' 支有 ' + up + ' 支上漲，領漲的是' + leader.name + '（+' + leader.pct.toFixed(1) + '%）。';
+    else if (avg <= -2) line = '今天賣壓重，平均跌 ' + Math.abs(avg).toFixed(1) + '%，只有 ' + up + '/' + ms.length + ' 支上漲，跌最兇的是' + laggard.name + '（' + laggard.pct.toFixed(1) + '%），先避開比較安全。';
+    else if (avg <= -0.5) line = '今天小跌，平均 ' + avg.toFixed(1) + '%，' + up + '/' + ms.length + ' 支上漲，資金暫時不在這裡。';
+    else line = '今天漲跌不大，平均 ' + (avg > 0 ? '+' : '') + avg.toFixed(1) + '%，方向還不明確。';
+    out.push({ name, avg: +avg.toFixed(2), up, total: ms.length, leader: leader.name, leaderPct: +leader.pct.toFixed(2), line });
+  }
+  out.sort((a, b) => b.avg - a.avg);
+  return out;
+}
+function marketSummary(breadth, lu, ld, sectors) {
+  if (!breadth || !breadth.total) return '';
+  const temp = Math.round(breadth.up / Math.max(1, breadth.up + breadth.down) * 100);
+  const mood = temp >= 70 ? '多頭氣氛很強' : temp >= 55 ? '氣氛偏多' : temp >= 45 ? '多空拉鋸' : temp >= 30 ? '氣氛偏空' : '空頭氣氛濃、賣壓重';
+  const top = sectors[0], bot = sectors[sectors.length - 1];
+  return '今天全市場 ' + breadth.up + ' 支漲、' + breadth.down + ' 支跌，漲停 ' + lu + ' 支、跌停 ' + ld + ' 支，市場溫度 ' + temp + ' 度，' + mood + '。'
+    + (top ? '最強族群是' + top.name + '（平均 ' + (top.avg > 0 ? '+' : '') + top.avg + '%）' : '')
+    + (bot && bot !== top ? '，最弱是' + bot.name + '（平均 ' + bot.avg + '%）。' : '。')
+    + '行情為延遲報價，盤中數字會變。';
+}
+
 async function rank(market) {
   if (market === 'us') {
     const items = [];
@@ -184,26 +230,48 @@ async function rank(market) {
   const hot = new Set(TW_RANK);
   const items = [];
   let scanned = 0;
+  const breadth = { up: 0, down: 0, flat: 0, total: 0 };
+  const limitUpToday = [], limitDownToday = [], codeMap = {};
   for (const entry of await sparkItems(syms, '2mo')) {
     scanned++;
     const res = entry?.response?.[0];
     const closes = (res?.indicators?.quote?.[0]?.close || []).filter(x => x != null);
-    if (!res?.meta || closes.length < 15) continue;
+    if (!res?.meta || closes.length < 2) continue;
     const sym = entry.symbol;
     const code = sym.replace(/\.TWO?$/, '');
     const price = res.meta.regularMarketPrice ?? closes[closes.length - 1];
+    // 全市場統計（不受流動性過濾影響）：漲跌家數、今日漲停/跌停、族群聚合
+    const prevC = closes[closes.length - 2];
+    const pctToday = prevC ? (price - prevC) / prevC * 100 : 0;
+    breadth.total++;
+    if (pctToday > 0.05) breadth.up++; else if (pctToday < -0.05) breadth.down++; else breadth.flat++;
+    codeMap[code] = { name: SYM2NAME[sym] || CODE2NAME[code] || code, pct: pctToday, price };
+    if (closes.length < 15) continue;
     // 流動性過濾：股價 10 元以下、今日成交金額不到 800 萬的冷門股不進榜（熱門股例外），避免沒量小股灌榜
     const tradeValue = price * (res.meta.regularMarketVolume || 0);
-    if (price < 10 || (tradeValue < 8000000 && !hot.has(code))) continue;
     const name = SYM2NAME[sym] || CODE2NAME[code] || sym;
     const it = calc(sym, name, code, price, closes);
     const vols = (res?.indicators?.quote?.[0]?.volume || []).filter(x => x != null && x > 0);
     const avgVol = vols.length > 6 ? vols.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
     if (avgVol && res.meta.regularMarketVolume) addVolWhy(it, +(res.meta.regularMarketVolume / avgVol).toFixed(2));
     it.tradeValue = Math.round(tradeValue);
+    if (it.pct >= 9.5) limitUpToday.push(it);
+    else if (it.pct <= -9.5) limitDownToday.push(it);
+    if (price < 10 || (tradeValue < 8000000 && !hot.has(code))) continue;
     items.push(it);
   }
   items.sort((a, b) => b.est - a.est || b.score - a.score);
+  const byValue = (a, b) => (b.tradeValue || 0) - (a.tradeValue || 0);
+  limitUpToday.sort(byValue); limitDownToday.sort(byValue);
+  const sectors = sectorStats(codeMap);
+  const extras = {
+    down: [...items].sort((a, b) => a.est - b.est || a.score - b.score).slice(0, 20),
+    vol: items.length >= 20 ? await enrichVol(items) : [],
+    breadth, sectors,
+    limitUpToday: limitUpToday.slice(0, 30), limitDownToday: limitDownToday.slice(0, 30),
+    limitUpCount: limitUpToday.length, limitDownCount: limitDownToday.length,
+    summary: marketSummary(breadth, limitUpToday.length, limitDownToday.length, sectors),
+  };
   if (items.length < 20) { // 全市場抓取失敗時退回舊熱門股池，不讓榜空白
     const fb = [];
     for (const entry of await sparkItems(TW_RANK.map(c => c + '.TW'), '3mo')) {
@@ -216,7 +284,7 @@ async function rank(market) {
     fb.sort((a, b) => b.est - a.est || b.score - a.score);
     return { items: fb.slice(0, 20), limitup: await enrichLimitUp(limitUpList(fb)), scanned, pool: fb.length, fallback: true };
   }
-  return { items: items.slice(0, 20), limitup: await enrichLimitUp(limitUpList(items)), scanned, pool: items.length };
+  return { items: items.slice(0, 20), limitup: await enrichLimitUp(limitUpList(items)), scanned, pool: items.length, ...extras };
 }
 
 // 明天預計漲停：預估漲幅接近漲停 + 今日強勢 + 量能放大，算機率分數取前 10（模型估計，不是保證）
@@ -241,6 +309,21 @@ function limitUpList(items) {
   return cand.slice(0, 20);
 }
 
+
+// 爆量榜：spark 沒有歷史成交量，先挑成交金額最大的 36 檔，再逐檔抓量能算爆量倍數
+async function enrichVol(items) {
+  const cand = [...items].sort((a, b) => (b.tradeValue || 0) - (a.tradeValue || 0)).slice(0, 36);
+  await Promise.all(cand.map(async x => {
+    try {
+      const d = await fetchChart(x.sym);
+      const vols = d?.volumes || [];
+      const avg = vols.length > 6 ? vols.slice(-6, -1).reduce((a, b) => a + b, 0) / 5 : 0;
+      if (avg && d.volume) addVolWhy(x, +(d.volume / avg).toFixed(2));
+    } catch {}
+  }));
+  return cand.filter(x => x.volRatio >= 1.5).sort((a, b) => b.volRatio - a.volRatio).slice(0, 15);
+}
+
 async function enrichLimitUp(list) {
   await Promise.all(list.map(async x => {
     try {
@@ -260,11 +343,21 @@ async function enrichLimitUp(list) {
 
 export default async function handler(req, res) {
   const q = (req.query?.q || '').toString().trim();
+  if (req.query?.dash) {
+    const idx = await fetchItems([
+      ['^TWII', '台灣加權指數', '台股整體'], ['006201.TW', '櫃買（富櫃50 ETF）', '中小型股代理'],
+      ['^DJI', '道瓊工業指數', '美股傳統產業'], ['^IXIC', '那斯達克指數', '美股科技股'],
+      ['^SOX', '費城半導體指數', '半導體族群'], ['^VIX', '恐慌指數 VIX', '越高市場越怕'],
+      ['TWD=X', '美元兌台幣', '匯率'],
+    ]);
+    res.setHeader('Cache-Control', 's-maxage=120, stale-while-revalidate=300');
+    return res.status(200).json({ t: new Date().toISOString(), items: idx });
+  }
   if (req.query?.rank) {
     const market = req.query.rank === 'us' ? 'us' : 'tw';
-    const { items, limitup, scanned, pool, fallback } = await rank(market);
+    const r = await rank(market);
     res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=900');
-    return res.status(200).json({ t: new Date().toISOString(), market, items, limitup: limitup || [], scanned, pool, fallback: !!fallback });
+    return res.status(200).json({ t: new Date().toISOString(), market, items: r.items, limitup: r.limitup || [], scanned: r.scanned, pool: r.pool, fallback: !!r.fallback, down: r.down || [], vol: r.vol || [], breadth: r.breadth || null, sectors: r.sectors || [], limitUpToday: r.limitUpToday || [], limitDownToday: r.limitDownToday || [], limitUpCount: r.limitUpCount || 0, limitDownCount: r.limitDownCount || 0, summary: r.summary || '' });
   }
   let list = SYMS;
   if (q && q.includes('|')) {
