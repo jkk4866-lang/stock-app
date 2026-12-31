@@ -31,15 +31,22 @@ input{flex:1;padding:16px;border-radius:16px;border:2px solid #ccc;font-size:20p
 .whybox{margin-top:10px;background:#faf6ee;border-radius:14px;padding:12px 16px;font-size:18px;line-height:1.75;text-align:left}
 .whybox .wt{font-weight:800;font-size:19px;margin-bottom:4px}
 .whybox ul{margin:4px 0;padding-left:22px}.whysum{font-weight:700;margin-top:6px}
+.tempbar{height:26px;border-radius:99px;background:linear-gradient(90deg,#1e8449,#f1c40f,#c0392b);position:relative;margin:14px 0 6px}
+.tempmark{position:absolute;top:-7px;width:8px;height:40px;background:#2b2118;border-radius:4px;transform:translateX(-4px)}
+.temprow{display:flex;justify-content:space-between;font-size:16px;color:#8a7a68;font-weight:700}
+.sectorbar{height:16px;border-radius:99px;background:#eee;margin-top:8px;overflow:hidden}
+.sectorfill{height:100%;border-radius:99px}
+.bigcount{font-size:44px;font-weight:900}
+.idxdesc{font-size:17px;line-height:1.6;color:#5a4a38;margin-top:6px}
 </style></head><body>
 <h1>📈 股市看盤</h1><div class="sub" id="t">載入中…</div>
 <div class="row"><input id="q" placeholder="打名稱或代號，如：友達、0050、元大"><button class="btn" onclick="search()">查詢</button></div>
-<div class="tabs"><button class="tab on" id="tab-fav" onclick="show('fav')">⭐ 我的自選</button><button class="tab" id="tab-limit" onclick="show('limit')">🔥 明天預計漲停</button><button class="tab" id="tab-rank" onclick="show('rank')">🏆 明日漲幅榜</button><button class="tab" id="tab-tw" onclick="show('tw')">🇹🇼 台股</button><button class="tab" id="tab-us" onclick="show('us')">🇺🇸 美股</button></div>
+<div class="tabs"><button class="tab on" id="tab-fav" onclick="show('fav')">⭐ 我的自選</button><button class="tab" id="tab-dash" onclick="show('dash')">🌡️ 大盤溫度</button><button class="tab" id="tab-limit" onclick="show('limit')">🔥 明天預計漲停</button><button class="tab" id="tab-rank" onclick="show('rank')">🏆 明日漲幅榜</button><button class="tab" id="tab-down" onclick="show('down')">📉 明日跌幅榜</button><button class="tab" id="tab-vol" onclick="show('vol')">💥 今日爆量榜</button><button class="tab" id="tab-tw" onclick="show('tw')">🇹🇼 台股</button><button class="tab" id="tab-us" onclick="show('us')">🇺🇸 美股</button></div>
 <div class="grid" id="g"></div>
-<div class="foot">🔴 紅色是漲、🟢 綠色是跌（台股習慣）。<br>「預測走勢」是預測下一個交易日，依均線、近一週漲勢和成交量計算，每支股票下面都有白話理由說明為什麼看漲或看跌，+100 最偏多、-100 最偏空。「明日漲幅榜」和「明天預計漲停」的預估都是模型估計，只是機率參考，不是保證漲停；連續漲停的股票隔天開高洗盤風險大，買賣前請再確認。ETF 也可以查，如 0050、00878、SPY，或打「元大」「高股息」。<br>點任一張卡片可以看大圖和說明。行情為延遲報價。</div>
+<div class="foot">🔴 紅色是漲、🟢 綠色是跌（台股習慣）。<br>「預測走勢」是預測下一個交易日，依均線、近一週漲勢和成交量計算，每支股票下面都有白話理由說明為什麼看漲或看跌，+100 最偏多、-100 最偏空。「大盤溫度」看加權指數、漲跌家數、今天漲停跌停幾支和族群強弱；「明日跌幅榜」是模型預估明天跌最多的，「今日爆量榜」是成交量突然放大的股票，爆量又漲是買盤強、爆量又跌是賣壓重。「明日漲幅榜」「明天預計漲停」「明日跌幅榜」的預估都是模型估計，只是機率參考，不是保證漲停；連續漲停的股票隔天開高洗盤風險大，買賣前請再確認。ETF 也可以查，如 0050、00878、SPY，或打「元大」「高股息」。<br>點任一張卡片可以看大圖和說明。行情為延遲報價。</div>
 <div id="mask" onclick="if(event.target===this)this.style.display='none'"><div id="sheet"></div></div>
 <script>
-let ALL=[],MODE='fav',SEARCH=[],RANK={tw:null,us:null},RANKM='tw',LIMIT=null;let FAV=JSON.parse(localStorage.getItem('fav')||'["友達","台積電"]');
+let ALL=[],MODE='fav',SEARCH=[],RANK={tw:null,us:null},RANKM='tw',LIMIT=null,TWX=null,DASH=null;let FAV=JSON.parse(localStorage.getItem('fav')||'["友達","台積電"]');
 const TW=['0050.TW','^TWII','2330.TW','2317.TW','2454.TW','2409.TW'];
 function spark(c,up,h){h=h||56;const w=300,mn=Math.min(...c),mx=Math.max(...c),rg=(mx-mn)||1;
 const pts=c.map((v,i)=>`${(i/(c.length-1)*w).toFixed(1)},${(h-4-(v-mn)/rg*(h-8)).toFixed(1)}`).join(' ');
@@ -57,9 +64,12 @@ return `<div class="card" onclick="detail(${i})"><div><span class="name">${x.nam
 ${spark(x.closes,up)}<div class="est ${x.est>=0?'up':'down'}">預估明日 ${x.est>0?'+':''}${x.est}%</div>${x.whySum?`<div style="font-size:17px;line-height:1.6;margin-top:6px">${x.whySum}</div>`:''}${badge(x)}</div>`}
 function merge(items){items.forEach(it=>{const ex=ALL.findIndex(x=>x.sym===it.sym);if(ex>=0)ALL[ex]=it;else ALL.push(it);});}
 function render(){const g=document.getElementById('g');
-['fav','limit','rank','tw','us'].forEach(m=>document.getElementById('tab-'+m).className='tab'+(MODE===m?' on':''));
+['fav','dash','limit','rank','down','vol','tw','us'].forEach(m=>document.getElementById('tab-'+m).className='tab'+(MODE===m?' on':''));
 if(MODE==='rank'){renderRank();return;}
 if(MODE==='limit'){renderLimit();return;}
+if(MODE==='dash'){renderDash();return;}
+if(MODE==='down'){renderDown();return;}
+if(MODE==='vol'){renderVol();return;}
 let items;
 if(MODE==='search')items=SEARCH;
 else if(MODE==='fav')items=ALL.filter(x=>FAV.includes(x.name)||FAV.includes(x.sym));
@@ -75,13 +85,54 @@ const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🔥 
 if(!LIMIT){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">掃描全市場計算中，約 10 秒，請等一下…</div>';return;}
 if(!LIMIT.length){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">今天沒有符合條件的股票。</div>';return;}
 g.innerHTML=head+LIMIT.map((x,i)=>`<div class="rrow" style="grid-column:1/-1;align-items:flex-start" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">🔥${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div><div class="rsub">${(x.reasons||[]).join('・')}</div>${whyBox(x,3)}</div><div class="rest up">${x.est>0?'+':''}${x.est}%<small>預估明日漲幅</small></div></div>`).join('');}
-async function loadRank(){if(RANK[RANKM]){render();return;}render();
-try{const r=await fetch('/api/stock?rank='+RANKM+'&v=7');const j=await r.json();RANK[RANKM]=j.items;merge(j.items);if(RANKM==='tw'){LIMIT=j.limitup||[];merge(LIMIT);}}catch(e){RANK[RANKM]=[];if(RANKM==='tw')LIMIT=[];}
-if(MODE==='rank'||MODE==='limit')render();}
+
+const IDXDESC={'台灣加權指數':'台股整體漲跌，看它就知道今天大盤好不好。','櫃買（富櫃50 ETF）':'中小型股票的代表，跟加權一起看才完整。','道瓊工業指數':'美股傳統大公司，昨晚美股表現會影響今天台股心情。','那斯達克指數':'美股科技股為主，台股電子股常跟著它走。','費城半導體指數':'全球半導體族群指標，台積電和半導體股最相關。','恐慌指數 VIX':'數字越高代表市場越害怕，20 以上要小心，30 以上是恐慌。','美元兌台幣':'數字變大是台幣貶值，外資匯出時常伴隨台股下跌。'};
+function tempLabel(t){return t>=70?'🔥 過熱，多頭很強':t>=55?'📈 偏多':t>=45?'⚖️ 多空拉鋸':t>=30?'📉 偏空':'🧊 恐慌，賣壓重'}
+function limitRows(list,cls){if(!list||!list.length)return '<div class="rsub">目前沒有。</div>';
+return list.map(x=>`<div class="rrow" style="box-shadow:none;border:2px solid #f0e6d8" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}</div></div><div class="rest ${cls}">${x.pct>0?'+':''}${x.pct}%</div></div>`).join('')}
+function renderDash(){const g=document.getElementById('g');
+if(!DASH||!TWX){g.innerHTML='<div class="rankhead" style="grid-column:1/-1"><div class="rt">🌡️ 大盤溫度</div><div class="rs">掃描全市場計算中，約 10 秒，請等一下…</div></div>';return;}
+const b=TWX.breadth||{up:0,down:0,flat:0,total:0};
+const temp=Math.round(b.up/Math.max(1,b.up+b.down)*100);
+let h=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🌡️ 今天市場溫度 ${temp} 度・${tempLabel(temp)}</div>
+<div class="tempbar"><div class="tempmark" style="left:${temp}%"></div></div>
+<div class="temprow"><span>🧊 0 恐慌</span><span>50 中性</span><span>100 過熱 🔥</span></div>
+<div class="rs" style="font-size:19px;color:#2b2118;margin-top:10px">${TWX.summary||''}</div>
+<div class="rs">溫度算法：上漲股票占全部漲跌股票的比例。溫度高代表多數股票在漲、氣氛熱；溫度低代表多數在跌，要保守。行情為延遲報價，盤中會變。</div></div>`;
+h+=DASH.map(x=>{const up=x.chg>=0;return `<div class="card" onclick="detail(${ALL.indexOf(x)})"><div><span class="name">${x.name}</span><span class="note">${x.note||''}</span></div><div class="price">${x.price}</div><div class="chg ${up?'up':'down'}">${up?'▲ 漲':'▼ 跌'} ${Math.abs(x.chg)}（${x.pct>0?'+':''}${x.pct}%）</div>${spark(x.closes,up)}<div class="idxdesc">${IDXDESC[x.name]||''}</div></div>`}).join('');
+h+=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">📊 漲跌家數（全市場 ${b.total} 支）</div>
+<div style="display:flex;gap:12px;margin-top:10px;text-align:center">
+<div style="flex:1"><div class="bigcount up">${b.up}</div><div class="rsub">上漲</div></div>
+<div style="flex:1"><div class="bigcount down">${b.down}</div><div class="rsub">下跌</div></div>
+<div style="flex:1"><div class="bigcount" style="color:#888">${b.flat}</div><div class="rsub">平盤</div></div></div>
+<div class="rs">${b.up>b.down?'漲的比跌的多，今天多數股票有賺錢機會。':b.down>b.up?'跌的比漲的多，今天多數股票在跌，買進要更小心。':'漲跌差不多，方向不明確。'}</div></div>`;
+h+=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🔥 今天漲停 ${TWX.limitUpCount} 支</div><div class="rs">漲停代表買盤非常強，但隔天開高洗盤風險也大，不要看到漲停就追。點股票看理由。</div>${limitRows(TWX.limitUpToday,'up')}</div>`;
+h+=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🧊 今天跌停 ${TWX.limitDownCount} 支</div><div class="rs">跌停代表賣壓非常重，通常有壞消息或籌碼鬆動，先避開、不要急著接。</div>${limitRows(TWX.limitDownToday,'down')}</div>`;
+const mx=Math.max(...(TWX.sectors||[]).map(s=>Math.abs(s.avg)),1);
+h+=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">🧭 族群熱力（今天資金往哪跑）</div><div class="rs">用每個族群代表股的平均漲跌排，紅色越長越強、綠色越長越弱。</div>`+
+(TWX.sectors||[]).map(s=>`<div style="margin-top:14px"><div class="rname">${s.name} <span class="${s.avg>=0?'up':'down'}">${s.avg>0?'+':''}${s.avg}%</span></div><div class="sectorbar"><div class="sectorfill" style="width:${Math.round(Math.abs(s.avg)/mx*100)}%;background:${s.avg>=0?'#c0392b':'#1e8449'}"></div></div><div class="idxdesc">${s.line}</div></div>`).join('')+'</div>';
+g.innerHTML=h;}
+function renderDown(){const g=document.getElementById('g');
+const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">📉 明日預測跌幅榜（預測 ${nextDay()}）</div><div class="rs">掃描全市場，挑模型預估明天跌最多的 20 檔，每支都有看跌理由。有持股的先看這裡，預估只是模型估計、不是保證會跌。</div></div>`;
+if(!TWX){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">掃描全市場計算中，約 10 秒，請等一下…</div>';return;}
+g.innerHTML=head+(TWX.down||[]).map((x,i)=>`<div class="rrow" style="grid-column:1/-1;align-items:flex-start" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%</div>${whyBox(x,3)}</div><div class="rest down">${x.est}%<small>預估明日跌幅</small></div></div>`).join('');}
+function renderVol(){const g=document.getElementById('g');
+const head=`<div class="rankhead" style="grid-column:1/-1"><div class="rt">💥 今日爆量榜</div><div class="rs">成交量比平常放大 1.5 倍以上的股票。爆量又漲＝買盤進場；爆量又跌＝賣壓出籠，要小心。倍數是跟近 5 日平均量比。</div></div>`;
+if(!TWX){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">掃描全市場計算中，約 10 秒，請等一下…</div>';return;}
+if(!(TWX.vol||[]).length){g.innerHTML=head+'<div class="rankhead" style="grid-column:1/-1">今天成交金額大的股票裡，沒有明顯爆量的，市場比較冷清。</div>';return;}
+g.innerHTML=head+TWX.vol.map((x,i)=>`<div class="rrow" style="grid-column:1/-1;align-items:flex-start" onclick="detail(${ALL.findIndex(y=>y.sym===x.sym)})"><div class="rno">💥${i+1}</div><div class="rmid"><div class="rname">${x.name}</div><div class="rsub">${x.note||x.sym}・現價 ${x.price}・今日 ${x.pct>0?'+':''}${x.pct}%・${x.pct>=2?'爆量上漲，買盤強':x.pct<=-2?'爆量下跌，賣壓重':'爆量但漲跌不大，多空交戰'}</div>${whyBox(x,3)}</div><div class="rest ${x.pct>=0?'up':'down'}">${x.volRatio} 倍<small>成交量放大</small></div></div>`).join('');}
+async function loadDash(){render();
+if(!DASH){try{const r=await fetch('/api/stock?dash=1&v=8');const j=await r.json();DASH=j.items;merge(DASH);}catch(e){DASH=[];}}
+if(!TWX){RANKM='tw';await loadRank();}
+if(MODE==='dash')render();}
+
+async function loadRank(){if(RANK[RANKM]&&(RANKM!=='tw'||TWX)){render();return;}render();
+try{const r=await fetch('/api/stock?rank='+RANKM+'&v=8');const j=await r.json();RANK[RANKM]=j.items;merge(j.items);if(RANKM==='tw'){LIMIT=j.limitup||[];merge(LIMIT);TWX=j;merge(j.down||[]);merge(j.vol||[]);merge(j.limitUpToday||[]);merge(j.limitDownToday||[]);}}catch(e){RANK[RANKM]=[];if(RANKM==='tw'){LIMIT=[];TWX={down:[],vol:[],sectors:[],breadth:null};}}
+if(['rank','limit','dash','down','vol'].includes(MODE))render();}
 function rankMarket(m){RANKM=m;loadRank();}
 function toggleFav(name){if(FAV.includes(name))FAV=FAV.filter(x=>x!==name);else FAV.push(name);
 localStorage.setItem('fav',JSON.stringify(FAV));detail(ALL.findIndex(x=>x.name===name));render();}
-function show(m){MODE=m;if(m==='rank')loadRank();else if(m==='limit'){RANKM='tw';loadRank();}else render()}
+function show(m){MODE=m;if(m==='rank')loadRank();else if(m==='dash')loadDash();else if(m==='limit'||m==='down'||m==='vol'){RANKM='tw';loadRank();}else render()}
 function detail(i){const x=ALL[i],up=x.chg>=0;
 const ma5=x.closes.slice(-5).reduce((a,b)=>a+b,0)/5;
 document.getElementById('sheet').innerHTML=`<h2>${x.name} <span class="note">${x.sym}</span></h2>
@@ -105,4 +156,4 @@ function search(){const v=document.getElementById('q').value.trim();if(v)load(v)
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
 load();
 </script></body></html>
-<!-- v7 why-reasons -->
+<!-- v8 dash-down-vol-sector -->
